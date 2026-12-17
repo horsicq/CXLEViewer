@@ -1,0 +1,172 @@
+# Copyright (c) 2026 hors<horsicq@gmail.com>. SPDX-License-Identifier: MIT
+cmake_minimum_required(VERSION 3.21)
+project(CXLEViewer VERSION 0.1.0 DESCRIPTION "LE (Linear Executable) viewer: console, terminal and native GUI" LANGUAGES C)
+
+include(CTest)
+include(GNUInstallDirs)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+option(CXLEVIEWER_BUILD_CONSOLE "Build the console viewer" ON)
+option(CXLEVIEWER_BUILD_TUI "Build the terminal viewer" ON)
+option(CXLEVIEWER_BUILD_GUI "Build the native desktop viewer" ON)
+if(NOT CXLEVIEWER_BUILD_CONSOLE AND NOT CXLEVIEWER_BUILD_TUI AND NOT CXLEVIEWER_BUILD_GUI)
+    message(FATAL_ERROR "Enable at least one CXLEViewer frontend")
+endif()
+
+set(_cxle_dependencies "${CMAKE_CURRENT_SOURCE_DIR}/../_mylibs")
+if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dep")
+    set(_cxle_dependencies "${CMAKE_CURRENT_SOURCE_DIR}/dep")
+endif()
+set(XXFORMATVIEWER_SOURCE_DIR "${_cxle_dependencies}/xxformatviewer" CACHE PATH "xxformatviewer checkout")
+
+# xxformatviewer brings xxfclib (with cdisasm), xxdatastructs, xxdemangle and,
+# for the TUI/GUI, xxwidgets from the sibling checkouts.
+if(NOT TARGET xxformatviewer::xxformatviewer)
+    function(cxleviewer_add_formatviewer)
+        set(XXFORMATVIEWER_BUILD_UI OFF)
+        if(CXLEVIEWER_BUILD_TUI OR CXLEVIEWER_BUILD_GUI)
+            set(XXFORMATVIEWER_BUILD_UI ON)
+        endif()
+        set(XXFORMATVIEWER_BUILD_TESTS ${BUILD_TESTING})
+        foreach(_lib xxfclib xxdatastructs xxdemangle cdisasm xxwidgets)
+            string(TOUPPER ${_lib} _upper)
+            set(XXFORMATVIEWER_${_upper}_DIR "${_cxle_dependencies}/${_lib}")
+        endforeach()
+        if(XXFORMATVIEWER_BUILD_UI AND NOT CXLEVIEWER_BUILD_GUI)
+            # TUI only: no native backend (its CMake 3.20 cache semantics can remove a normal binding).
+            if(DEFINED CACHE{XXWIDGETS_NATIVE_BACKEND})
+                set(_saved_backend "$CACHE{XXWIDGETS_NATIVE_BACKEND}")
+                set(_had_backend ON)
+            endif()
+            set(XXWIDGETS_NATIVE_BACKEND none CACHE STRING "Native xxwidgets backend" FORCE)
+        elseif(CXLEVIEWER_BUILD_GUI AND XXWIDGETS_NATIVE_BACKEND STREQUAL "none")
+            message(FATAL_ERROR "CXLEVIEWER_BUILD_GUI needs a native xxwidgets backend")
+        endif()
+        add_subdirectory("${XXFORMATVIEWER_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/deps/xxformatviewer")
+        if(XXFORMATVIEWER_BUILD_UI AND NOT CXLEVIEWER_BUILD_GUI)
+            if(_had_backend)
+                set(XXWIDGETS_NATIVE_BACKEND "${_saved_backend}" CACHE STRING "Native xxwidgets backend" FORCE)
+            else()
+                unset(XXWIDGETS_NATIVE_BACKEND CACHE)
+            endif()
+        endif()
+    endfunction()
+    cxleviewer_add_formatviewer()
+endif()
+
+function(cxleviewer_configure target)
+    target_compile_features(${target} PRIVATE c_std_11)
+    target_compile_definitions(${target} PRIVATE CXLEVIEWER_VERSION="${PROJECT_VERSION}")
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /utf-8)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_definitions(${target} PRIVATE _FILE_OFFSET_BITS=64)
+    endif()
+endfunction()
+
+add_library(cxleviewer_app STATIC src/app.c src/app.h)
+target_include_directories(cxleviewer_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(cxleviewer_app PUBLIC xxformatviewer::xxformatviewer)
+cxleviewer_configure(cxleviewer_app)
+
+set(_cxle_frontends)
+if(CXLEVIEWER_BUILD_CONSOLE)
+    add_executable(CXLEViewer src/cli.c)
+    set_target_properties(CXLEViewer PROPERTIES OUTPUT_NAME cxleviewer)
+    target_link_libraries(CXLEViewer PRIVATE cxleviewer_app)
+    cxleviewer_configure(CXLEViewer)
+    list(APPEND _cxle_frontends CXLEViewer)
+endif()
+if(CXLEVIEWER_BUILD_TUI)
+    add_executable(CXLEViewerTUI src/tui.c)
+    set_target_properties(CXLEViewerTUI PROPERTIES OUTPUT_NAME cxleviewer-tui)
+    target_link_libraries(CXLEViewerTUI PRIVATE cxleviewer_app xxformatviewer::xxformatviewer_ui)
+    cxleviewer_configure(CXLEViewerTUI)
+    list(APPEND _cxle_frontends CXLEViewerTUI)
+endif()
+if(CXLEVIEWER_BUILD_GUI)
+    add_executable(CXLEViewerGUI WIN32 MACOSX_BUNDLE src/gui.c)
+    set_target_properties(CXLEViewerGUI PROPERTIES
+        OUTPUT_NAME cxleviewer-gui
+        MACOSX_BUNDLE_BUNDLE_NAME CXLEViewer
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.horsicq.CXLEViewer
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
+    target_link_libraries(CXLEViewerGUI PRIVATE cxleviewer_app xxformatviewer::xxformatviewer_ui)
+    if(WIN32 AND NOT MSVC)
+        target_link_options(CXLEViewerGUI PRIVATE -municode) # wWinMain
+    endif()
+    cxleviewer_configure(CXLEViewerGUI)
+    list(APPEND _cxle_frontends CXLEViewerGUI)
+endif()
+
+install(TARGETS ${_cxle_frontends}
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    BUNDLE DESTINATION .)
+install(FILES README.md LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/CXLEViewer")
+foreach(_lib xxformatviewer xxfclib xxdatastructs xxdemangle cdisasm xxwidgets)
+    if(EXISTS "${_cxle_dependencies}/${_lib}/LICENSE")
+        install(FILES "${_cxle_dependencies}/${_lib}/LICENSE"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/CXLEViewer/licenses" RENAME ${_lib}-LICENSE)
+    endif()
+endforeach()
+
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/private_tests/test_core.c")
+    # Real LE corpus files only; damaged variants are written by the tests.
+    set(CXLEVIEWER_TEST_FILES
+        "F:/out_iso/out_tmp2/LE/Operation system/Windows[80386, 16SEG, EXE]/fc85cf3efbe4a3606b85df290ae0e496_S3INFO.VXD"
+        "F:/out_iso/out_tmp2/LE/Operation system/Windows[80386, 16SEG, EXE]/74ca1593ed4fafd4b51aae85652b270d_MM3DFX.VXD"
+        "F:/out_iso/out_tmp2/LE/Operation system/Windows[80386, 16SEG, EXE]/862188c4f4e2d56633d9a0cdc0b28ea4_GDPerf.vxd"
+        "F:/out_iso/out_tmp2/LE/Operation system/Windows[80386, 16SEG, EXE]/287467020a487be8c201c87665816ec1_WINEARTH.WD"
+        "F:/out_iso/out_tmp2/LE/Compiler/Open Watcom C_C++[1988-2002]/75fad7093386de3da4901d513ca9820c_MOVETABL.EXE"
+        CACHE STRING "Real LE corpus files")
+    set(CXLEVIEWER_PYTHON "C:/Python313/python.exe" CACHE FILEPATH "Python for the console and GUI test scripts")
+    if(NOT EXISTS "${CXLEVIEWER_PYTHON}")
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            set(CXLEVIEWER_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH "" FORCE)
+        endif()
+    endif()
+    set(_cxle_work "${CMAKE_BINARY_DIR}/tests")
+    file(MAKE_DIRECTORY "${_cxle_work}" "${_cxle_work}/core")
+    add_executable(cxleviewer_core_tests private_tests/test_core.c)
+    target_link_libraries(cxleviewer_core_tests PRIVATE cxleviewer_app)
+    cxleviewer_configure(cxleviewer_core_tests)
+    add_test(NAME cxleviewer.core COMMAND cxleviewer_core_tests "${_cxle_work}/core" ${CXLEVIEWER_TEST_FILES})
+    set_tests_properties(cxleviewer.core PROPERTIES TIMEOUT 900)
+    if(CXLEVIEWER_BUILD_CONSOLE)
+        add_test(NAME cxleviewer.help COMMAND CXLEViewer --help)
+        set_tests_properties(cxleviewer.help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: cxleviewer")
+        add_test(NAME cxleviewer.version COMMAND CXLEViewer --version)
+        set_tests_properties(cxleviewer.version PROPERTIES PASS_REGULAR_EXPRESSION "CXLEViewer ${PROJECT_VERSION}")
+        add_test(NAME cxleviewer.usage COMMAND CXLEViewer --no-such-option)
+        set_tests_properties(cxleviewer.usage PROPERTIES WILL_FAIL ON)
+        if(EXISTS "${CXLEVIEWER_PYTHON}")
+            add_test(NAME cxleviewer.cli COMMAND "${CXLEVIEWER_PYTHON}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/private_tests/cli.py"
+                "$<TARGET_FILE:CXLEViewer>" "${_cxle_work}/cli" ${CXLEVIEWER_TEST_FILES})
+            set_tests_properties(cxleviewer.cli PROPERTIES TIMEOUT 900)
+        endif()
+    endif()
+    if(CXLEVIEWER_BUILD_TUI)
+        add_test(NAME cxleviewer.tui.version COMMAND CXLEViewerTUI --version)
+        set_tests_properties(cxleviewer.tui.version PROPERTIES PASS_REGULAR_EXPRESSION "cxleviewer-tui ${PROJECT_VERSION}")
+    endif()
+    # The GUI and TUI share the headless --smoke-test page walker.
+    if(CXLEVIEWER_BUILD_GUI AND (APPLE OR WIN32 OR DEFINED ENV{DISPLAY}) AND EXISTS "${CXLEVIEWER_PYTHON}")
+        add_test(NAME cxleviewer.gui COMMAND "${CXLEVIEWER_PYTHON}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/private_tests/gui.py"
+            "$<TARGET_FILE:CXLEViewerGUI>" "${_cxle_work}/gui" ${CXLEVIEWER_TEST_FILES})
+        set_tests_properties(cxleviewer.gui PROPERTIES TIMEOUT 1200)
+    endif()
+    if(CXLEVIEWER_BUILD_TUI AND EXISTS "${CXLEVIEWER_PYTHON}")
+        add_test(NAME cxleviewer.tui.smoke COMMAND "${CXLEVIEWER_PYTHON}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/private_tests/gui.py"
+            "$<TARGET_FILE:CXLEViewerTUI>" "${CMAKE_BINARY_DIR}/tests/tui" ${CXLEVIEWER_TEST_FILES})
+        set_tests_properties(cxleviewer.tui.smoke PROPERTIES TIMEOUT 1200)
+    endif()
+endif()
