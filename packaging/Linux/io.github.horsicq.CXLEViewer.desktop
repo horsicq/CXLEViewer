@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CXLEViewer
+GenericName=Binary Viewer
+Comment=LE (Linear Executable) viewer: console, terminal and native GUI
+Exec=cxleviewer-gui %f
+Icon=cxleviewer
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=CXLEViewer

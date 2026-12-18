@@ -1,0 +1,32 @@
+// Configured separately for each executable.
+// The lowest icon id is also the one Windows Explorer shows.
+101 ICON "@CXPKG_ICON_DIR@/cxleviewer.ico"
+
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "hors"
+            VALUE "FileDescription", "@CXPKG_FILE_DESCRIPTION@"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "@CXPKG_INTERNAL_NAME@"
+            VALUE "OriginalFilename", "@CXPKG_ORIGINAL_FILENAME@"
+            VALUE "LegalCopyright", "Copyright (c) 2026 hors. MIT License."
+            VALUE "ProductName", "CXLEViewer"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
